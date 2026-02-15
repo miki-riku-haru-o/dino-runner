@@ -1,0 +1,287 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dino Runner</title>
+  <style>
+    :root {
+      --bg: #f7f4ea;
+      --ground: #8e7a66;
+      --ink: #2a241e;
+      --accent: #d55a3a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 20% 20%, #fff8d7 0%, transparent 35%),
+        radial-gradient(circle at 80% 30%, #ffe8c6 0%, transparent 30%),
+        linear-gradient(180deg, #fdfcf8 0%, var(--bg) 100%);
+      color: var(--ink);
+    }
+
+    .wrap {
+      width: min(92vw, 900px);
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      letter-spacing: 0.04em;
+      font-size: clamp(24px, 3vw, 36px);
+    }
+
+    p {
+      margin: 0 0 12px;
+      opacity: 0.85;
+      font-size: clamp(13px, 2vw, 16px);
+    }
+
+    canvas {
+      width: 100%;
+      max-height: 380px;
+      border: 4px solid var(--ink);
+      border-radius: 12px;
+      background: #fffef9;
+      box-shadow: 0 12px 30px rgba(42, 36, 30, 0.2);
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Dino Runner</h1>
+    <p>Press SPACE or TAP to jump. Avoid cactus. Press R to restart.</p>
+    <canvas id="game" width="900" height="300" aria-label="Dino game"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const groundY = 235;
+
+    const state = {
+      running: false,
+      gameOver: false,
+      score: 0,
+      hiScore: 0,
+      speed: 7,
+      frame: 0,
+      obstacles: [],
+      nextSpawn: 120,
+      clouds: [
+        { x: 130, y: 55, w: 62 },
+        { x: 480, y: 40, w: 70 },
+        { x: 760, y: 70, w: 54 }
+      ]
+    };
+
+    const dino = {
+      x: 90,
+      y: groundY - 52,
+      w: 42,
+      h: 52,
+      vy: 0,
+      gravity: 0.95,
+      jumpPower: -16,
+      onGround: true,
+      runToggle: 0
+    };
+
+    function resetGame() {
+      state.running = false;
+      state.gameOver = false;
+      state.score = 0;
+      state.speed = 7;
+      state.frame = 0;
+      state.obstacles = [];
+      state.nextSpawn = 100;
+      dino.y = groundY - dino.h;
+      dino.vy = 0;
+      dino.onGround = true;
+    }
+
+    function jump() {
+      if (state.gameOver) return;
+      if (!state.running) state.running = true;
+      if (dino.onGround) {
+        dino.vy = dino.jumpPower;
+        dino.onGround = false;
+      }
+    }
+
+    function spawnObstacle() {
+      const tall = Math.random() < 0.35;
+      const w = tall ? 26 : 18;
+      const h = tall ? 58 : 42;
+      state.obstacles.push({ x: W + 10, y: groundY - h, w, h });
+      const minGap = 80;
+      const maxGap = 180;
+      state.nextSpawn = Math.floor(Math.random() * (maxGap - minGap + 1)) + minGap;
+    }
+
+    function update() {
+      if (!state.running || state.gameOver) return;
+
+      state.frame += 1;
+      state.score += 1;
+      if (state.score % 200 === 0) state.speed += 0.5;
+
+      dino.vy += dino.gravity;
+      dino.y += dino.vy;
+      if (dino.y >= groundY - dino.h) {
+        dino.y = groundY - dino.h;
+        dino.vy = 0;
+        dino.onGround = true;
+      }
+
+      state.nextSpawn -= 1;
+      if (state.nextSpawn <= 0) spawnObstacle();
+
+      for (const o of state.obstacles) o.x -= state.speed;
+      state.obstacles = state.obstacles.filter(o => o.x + o.w > -20);
+
+      for (const c of state.clouds) {
+        c.x -= state.speed * 0.18;
+        if (c.x + c.w < 0) c.x = W + Math.random() * 120;
+      }
+
+      const pad = 5;
+      for (const o of state.obstacles) {
+        if (
+          dino.x + pad < o.x + o.w &&
+          dino.x + dino.w - pad > o.x &&
+          dino.y + pad < o.y + o.h &&
+          dino.y + dino.h - pad > o.y
+        ) {
+          state.gameOver = true;
+          state.running = false;
+          if (state.score > state.hiScore) state.hiScore = state.score;
+        }
+      }
+    }
+
+    function drawCloud(x, y, w) {
+      ctx.fillStyle = "#ddd2bf";
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.18, 0, Math.PI * 2);
+      ctx.arc(x + w * 0.24, y - 8, w * 0.22, 0, Math.PI * 2);
+      ctx.arc(x + w * 0.5, y - 2, w * 0.2, 0, Math.PI * 2);
+      ctx.arc(x + w * 0.72, y, w * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawGround() {
+      ctx.strokeStyle = "#8e7a66";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY + 2);
+      ctx.lineTo(W, groundY + 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#bca690";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i += 1) {
+        const x = ((i * 80) - (state.frame * state.speed * 0.45)) % (W + 80);
+        ctx.beginPath();
+        ctx.moveTo(x, groundY + 12);
+        ctx.lineTo(x + 40, groundY + 12);
+        ctx.stroke();
+      }
+    }
+
+    function drawDino() {
+      ctx.fillStyle = state.gameOver ? "#78716c" : "#2a241e";
+      ctx.fillRect(dino.x, dino.y + 8, 30, 35);
+      ctx.fillRect(dino.x + 22, dino.y, 20, 20);
+      ctx.fillRect(dino.x + 8, dino.y + 38, 8, 14);
+
+      const step = Math.floor(state.frame / 6) % 2;
+      const legOffset = dino.onGround ? step * 4 : 2;
+      ctx.fillRect(dino.x + 20, dino.y + 38 + legOffset, 8, 14 - legOffset);
+
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(dino.x + 34, dino.y + 7, 5, 5);
+      ctx.fillStyle = "#111";
+      ctx.fillRect(dino.x + 36, dino.y + 9, 2, 2);
+    }
+
+    function drawObstacle(o) {
+      ctx.fillStyle = "#3d5a32";
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.fillRect(o.x - 4, o.y + 14, 5, 10);
+      if (o.h > 45) ctx.fillRect(o.x + o.w - 1, o.y + 22, 5, 10);
+    }
+
+    function drawHUD() {
+      ctx.fillStyle = "#2a241e";
+      ctx.font = "bold 22px monospace";
+      ctx.fillText(`SCORE ${String(state.score).padStart(5, "0")}`, 24, 34);
+      ctx.fillText(`HI ${String(state.hiScore).padStart(5, "0")}`, 700, 34);
+
+      if (!state.running && !state.gameOver) {
+        drawCenterText("Press SPACE or TAP", 128, 26);
+      }
+
+      if (state.gameOver) {
+        drawCenterText("GAME OVER", 118, 34);
+        drawCenterText("Press R to restart", 158, 24);
+      }
+    }
+
+    function drawCenterText(text, y, size) {
+      ctx.fillStyle = "#d55a3a";
+      ctx.font = `bold ${size}px Trebuchet MS`;
+      const w = ctx.measureText(text).width;
+      ctx.fillText(text, (W - w) / 2, y);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      for (const c of state.clouds) drawCloud(c.x, c.y, c.w);
+      drawGround();
+      drawDino();
+      for (const o of state.obstacles) drawObstacle(o);
+      drawHUD();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        jump();
+      }
+      if (e.code === "KeyR") {
+        resetGame();
+      }
+    });
+
+    canvas.addEventListener("pointerdown", () => {
+      if (state.gameOver) {
+        resetGame();
+      } else {
+        jump();
+      }
+    });
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
